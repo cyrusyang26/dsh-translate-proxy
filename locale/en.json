@@ -1,0 +1,1 @@
+{ "meta": { "title": "Translate proxy", "description": "Translates what you send into a selected language before the model receives it, and the final answer into that language too; the agent's intermediate work stays untranslated. Pick the language from the chip in the message box or with /translate." } }

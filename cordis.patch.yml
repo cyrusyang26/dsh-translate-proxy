@@ -1,0 +1,12 @@
+# Translate proxy: translates what you send into the selected language before
+# the model receives it, and the final answer into that language too.
+# Intermediate steps (reasoning, tool calls, text beside tool calls) stay
+# untouched. Pick the language and method from the chip in the message box.
+- insert:
+    - id: translate-proxy
+      name: '@local/translate-proxy'
+      config:
+        enabled: true
+        targetLanguage: English
+        userLanguage: target
+        engine: model
