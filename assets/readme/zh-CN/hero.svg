@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 624" width="1280" height="624" role="img" aria-labelledby="title desc" lang="zh-CN" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC','Noto Sans SC',sans-serif">
+<title id="title">翻译代理</title>
+<desc id="desc">DeepSeek Harness 翻译代理：你的消息在模型收到之前翻译，回答只在浏览器中翻译用于显示，推理与工具活动始终保持原样。</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0A0F1F"/><stop offset="1" stop-color="#111B3A"/></linearGradient><linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5B8CFF"/><stop offset="1" stop-color="#3156D8"/></linearGradient><linearGradient id="green" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#22B685"/><stop offset="1" stop-color="#0F9F78"/></linearGradient><radialGradient id="glowBlue" cx="0.9" cy="0" r="0.7"><stop stop-color="#5B8CFF" stop-opacity="0.26"/><stop offset="1" stop-color="#5B8CFF" stop-opacity="0"/></radialGradient><radialGradient id="glowGreen" cx="0.05" cy="1" r="0.6"><stop stop-color="#34D399" stop-opacity="0.16"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient><linearGradient id="iconBlue" x1="14" y1="12" x2="86" y2="92" gradientUnits="userSpaceOnUse"><stop stop-color="#5B8CFF"/><stop offset="1" stop-color="#3156D8"/></linearGradient><linearGradient id="iconGreen" x1="52" y1="48" x2="116" y2="116" gradientUnits="userSpaceOnUse"><stop stop-color="#34D399"/><stop offset="1" stop-color="#0F9F78"/></linearGradient></defs>
+<rect width="1280" height="624" rx="28" fill="url(#bg)"/>
+<rect width="1280" height="624" rx="28" fill="url(#glowBlue)"/>
+<rect width="1280" height="624" rx="28" fill="url(#glowGreen)"/>
+<rect x="0.5" y="0.5" width="1279" height="623" rx="27.5" fill="none" stroke="#2A3658"/>
+<g transform="translate(64 44) scale(0.625)"><rect width="128" height="128" rx="28" fill="#F7F9FF"/><path d="M18 20c0-8.8 7.2-16 16-16h39c8.8 0 16 7.2 16 16v25c0 8.8-7.2 16-16 16H52L35 75V61h-1c-8.8 0-16-7.2-16-16V20Z" fill="url(#iconBlue)"/><path d="M48 67h34c8.8 0 16 7.2 16 16v8h1c8.8 0 16 7.2 16 16v1c0 8.8-7.2 16-16 16H60c-8.8 0-16-7.2-16-16V83c0-8.8 7.2-16 16-16h-12Z" fill="url(#iconGreen)"/><g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"><path d="M42 48 51 25l9 23M45 42h12M48 35h6" stroke-width="4"/><path d="M67 84h27M80.5 79v5M72 84c2 9 8 16 17 20M88 84c-2 9-8 16-17 20" stroke-width="3.4"/></g><path d="m61 61 7 7-7 7" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/></g>
+<text x="164" y="66" font-size="15" font-weight="700" fill="#9DB9FF" letter-spacing="2.2">DEEPSEEK HARNESS 插件</text>
+<text x="164" y="118" font-size="46" font-weight="800" fill="#F8FAFC">翻译代理<tspan dx="18" font-size="24" font-weight="500" fill="#94A3B8">Translate proxy</tspan></text>
+<text x="64" y="176" font-size="24" fill="#CBD5E1">翻译模型收到的内容，翻译你看到的回答，翻译失败时绝不误发。</text>
+<rect x="1132" y="52" width="84" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="1174" y="75.76" font-size="16" font-weight="600" fill="#CBD5E1" text-anchor="middle">Google</text>
+<rect x="1056" y="52" width="66" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="1089" y="75.76" font-size="16" font-weight="600" fill="#CBD5E1" text-anchor="middle">Bing</text>
+<rect x="966" y="52" width="80" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16"/><text x="1006" y="75.76" font-size="16" font-weight="600" fill="#CBD5E1" text-anchor="middle">大模型</text>
+<text x="950" y="76" font-size="14" font-weight="700" fill="#94A3B8" text-anchor="end" letter-spacing="1.5">翻译方式</text>
+<rect x="64" y="216" width="58" height="30" rx="15" fill="#5B8CFF" fill-opacity="0.16" stroke="none" stroke-opacity="1"/><text x="93" y="236.04" font-size="14" font-weight="700" fill="#9DB9FF" text-anchor="middle" letter-spacing="1.2">发送</text>
+<text x="136" y="237" font-size="18" fill="#CBD5E1">在模型收到之前完成翻译</text>
+<text x="1216" y="237" font-size="17" font-weight="600" fill="#FCD34D" text-anchor="end">翻译失败时，消息不会发出</text>
+<rect x="64" y="262" width="496" height="96" rx="20" fill="url(#blue)"/>
+<text x="88" y="297" font-size="15" font-weight="600" fill="#FFFFFF" fill-opacity="0.8">你输入</text>
+<text x="88" y="335" font-size="26" font-weight="700" fill="#FFFFFF">修复登录超时的问题</text>
+<rect x="720" y="262" width="496" height="96" rx="20" fill="#121C3A" stroke="#5B8CFF" stroke-opacity="0.5" stroke-width="1.5"/>
+<text x="744" y="297" font-size="15" font-weight="600" fill="#94A3B8">模型收到</text>
+<text x="744" y="335" font-size="26" font-weight="600" fill="#F8FAFC">Fix the login timeout issue.</text>
+<path d="M572 310H596M684 310H708" fill="none" stroke="#5B8CFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M700 303L708 310L700 317" fill="none" stroke="#5B8CFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="596" y="292" width="88" height="36" rx="18" fill="#0A0F1F" stroke="#5B8CFF" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="640" y="316" font-size="17" font-weight="700" fill="#9DB9FF" text-anchor="middle">文 → A</text>
+<rect x="393" y="380" width="494" height="40" rx="20" fill="#0A0F1F" fill-opacity="0.5" stroke="#44527A" stroke-dasharray="5 5"/>
+<text x="640" y="406" font-size="17" fill="#94A3B8" text-anchor="middle">推理 · 工具调用 · 工具输入 · 工具结果 —— 始终保持原样</text>
+<rect x="64" y="442" width="58" height="30" rx="15" fill="#34D399" fill-opacity="0.16" stroke="none" stroke-opacity="1"/><text x="93" y="462.04" font-size="14" font-weight="700" fill="#6EE7B7" text-anchor="middle" letter-spacing="1.2">回复</text>
+<text x="136" y="463" font-size="18" fill="#CBD5E1">只在浏览器中翻译，仅用于显示</text>
+<text x="1216" y="463" font-size="17" font-weight="600" fill="#6EE7B7" text-anchor="end">会话中保留模型的原文</text>
+<rect x="64" y="488" width="496" height="96" rx="20" fill="url(#green)"/>
+<text x="88" y="523" font-size="15" font-weight="600" fill="#FFFFFF" fill-opacity="0.8">你看到</text>
+<text x="88" y="561" font-size="26" font-weight="700" fill="#FFFFFF">超时问题已修复。</text>
+<rect x="720" y="488" width="496" height="96" rx="20" fill="#121C3A" stroke="#34D399" stroke-opacity="0.5" stroke-width="1.5"/>
+<text x="744" y="523" font-size="15" font-weight="600" fill="#94A3B8">模型写下</text>
+<text x="744" y="561" font-size="26" font-weight="600" fill="#F8FAFC">The timeout is fixed.</text>
+<path d="M572 536H596M684 536H708" fill="none" stroke="#34D399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M580 529L572 536L580 543" fill="none" stroke="#34D399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="596" y="518" width="88" height="36" rx="18" fill="#0A0F1F" stroke="#34D399" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="640" y="542" font-size="17" font-weight="700" fill="#6EE7B7" text-anchor="middle">文 ← A</text>
+</svg>
