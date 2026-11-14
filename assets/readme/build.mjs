@@ -4,11 +4,12 @@
 //   node assets/readme/build.mjs
 //
 // Output: assets/readme/<lang>/hero.svg and assets/readme/<lang>/modes.svg
+// The hero embeds ../../icon.svg, so rerun this after changing the icon.
 //
 // To add a language: add an entry to LANGS below, run this script, copy
 // README.md to README.<lang>.md, translate it, and add the new link to the
 // language switcher at the top of every README.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -140,18 +141,21 @@ const DEFS = [
   '<linearGradient id="green" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#22B685"/><stop offset="1" stop-color="' + C.green2 + '"/></linearGradient>',
   '<radialGradient id="glowBlue" cx="0.9" cy="0" r="0.7"><stop stop-color="' + C.blue + '" stop-opacity="0.26"/><stop offset="1" stop-color="' + C.blue + '" stop-opacity="0"/></radialGradient>',
   '<radialGradient id="glowGreen" cx="0.05" cy="1" r="0.6"><stop stop-color="' + C.green + '" stop-opacity="0.16"/><stop offset="1" stop-color="' + C.green + '" stop-opacity="0"/></radialGradient>',
-  '<linearGradient id="iconBlue" x1="14" y1="12" x2="86" y2="92" gradientUnits="userSpaceOnUse"><stop stop-color="#5B8CFF"/><stop offset="1" stop-color="#3156D8"/></linearGradient>',
-  '<linearGradient id="iconGreen" x1="52" y1="48" x2="116" y2="116" gradientUnits="userSpaceOnUse"><stop stop-color="#34D399"/><stop offset="1" stop-color="#0F9F78"/></linearGradient>',
 ].join('');
 
-// Same artwork as icon.svg, without the drop shadows.
-const ICON = [
-  '<rect width="128" height="128" rx="28" fill="#F7F9FF"/>',
-  '<path d="M18 20c0-8.8 7.2-16 16-16h39c8.8 0 16 7.2 16 16v25c0 8.8-7.2 16-16 16H52L35 75V61h-1c-8.8 0-16-7.2-16-16V20Z" fill="url(#iconBlue)"/>',
-  '<path d="M48 67h34c8.8 0 16 7.2 16 16v8h1c8.8 0 16 7.2 16 16v1c0 8.8-7.2 16-16 16H60c-8.8 0-16-7.2-16-16V83c0-8.8 7.2-16 16-16h-12Z" fill="url(#iconGreen)"/>',
-  '<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"><path d="M42 48 51 25l9 23M45 42h12M48 35h6" stroke-width="4"/><path d="M67 84h27M80.5 79v5M72 84c2 9 8 16 17 20M88 84c-2 9-8 16-17 20" stroke-width="3.4"/></g>',
-  '<path d="m61 61 7 7-7 7" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>',
-].join('');
+// The plugin icon, embedded from the repository's icon.svg so the hero always matches it.
+// Its <title>/<desc> are dropped (the hero has its own); its ids must not clash with DEFS.
+const ICON_SRC = readFileSync(join(HERE, '../../icon.svg'), 'utf8');
+const ICON_BOX = (/viewBox="([^"]+)"/.exec(ICON_SRC) || [])[1] || '0 0 128 128';
+const ICON = ICON_SRC
+  .replace(/<\?xml[^>]*\?>/, '')
+  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/<title[\s\S]*?<\/title>/, '')
+  .replace(/<desc[\s\S]*?<\/desc>/, '')
+  .replace(/<svg[^>]*>/, '')
+  .replace(/<\/svg>\s*$/, '')
+  .replace(/\s*\n\s*/g, ' ')
+  .trim();
 
 function open(W, H, t, title, desc) {
   return [
@@ -171,7 +175,7 @@ function hero(t) {
   const W = 1280, H = 624, L = 64, R = W - 64;
   const o = open(W, H, t, t.title, t.heroAlt);
 
-  o.push('<g transform="translate(' + L + ' 44) scale(0.625)">' + ICON + '</g>');
+  o.push('<svg x="' + L + '" y="44" width="80" height="80" viewBox="' + ICON_BOX + '">' + ICON + '</svg>');
   o.push(text(164, 66, t.eyebrow, { 'font-size': 15, 'font-weight': 700, fill: C.blueSoft, 'letter-spacing': 2.2 }));
   o.push(tag('text', { x: 164, y: 118, 'font-size': 46, 'font-weight': 800, fill: C.text },
     esc(t.title) + (t.subtitle ? tag('tspan', { dx: 18, 'font-size': 24, 'font-weight': 500, fill: C.muted }, esc(t.subtitle)) : '')));
