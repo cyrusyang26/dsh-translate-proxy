@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/translate-proxy',
+  id: 'dsh-translate-proxy',
   factory(require) {
     const React = require('react');
     let ReactDOM = null;
@@ -813,7 +813,7 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
       apply(ctx) {
         ctx.effect(() => {
           const tag = document.createElement('style');
-          tag.dataset.plugin = '@local/translate-proxy';
+          tag.dataset.plugin = 'dsh-translate-proxy';
           tag.textContent = CSS;
           document.head.appendChild(tag);
           return () => tag.remove();

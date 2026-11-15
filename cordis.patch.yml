@@ -4,7 +4,7 @@
 # untouched. Pick the language and method from the chip in the message box.
 - insert:
     - id: translate-proxy
-      name: '@local/translate-proxy'
+      name: 'dsh-translate-proxy'
       config:
         enabled: true
         targetLanguage: English

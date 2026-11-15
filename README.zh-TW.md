@@ -112,7 +112,7 @@
 ```yaml
 - insert:
     - id: translate-proxy
-      name: '@local/translate-proxy'
+      name: 'dsh-translate-proxy'
       config:
         enabled: true
         targetLanguage: English

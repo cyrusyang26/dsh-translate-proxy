@@ -1,5 +1,5 @@
 {
-  "name": "@local/translate-proxy",
+  "name": "dsh-translate-proxy",
   "version": "2.9.1",
   "private": true,
   "description": "Translates only your request and the agent's final answer; the agent's intermediate work stays untranslated.",
