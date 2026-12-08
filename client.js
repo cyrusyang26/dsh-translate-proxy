@@ -349,9 +349,10 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         const outcome = res && res.ok && res.value && res.value.result;
         if (outcome && outcome.kind === 'success') text = outcome.text;
       } catch { /* null */ }
-      if (text !== null) { try { return JSON.parse(text); } catch { return text; } }
-      if (cacheKey) hostCallCache.set(cacheKey, null);
-      return null;
+      let parsed = null;
+      if (text !== null) { try { parsed = JSON.parse(text); } catch { parsed = text; } }
+      if (cacheKey) hostCallCache.set(cacheKey, parsed);
+      return parsed;
     }
     let cache = (() => { try { return JSON.parse(window.localStorage.getItem(CACHE_KEY) || '{}') || {}; } catch { return {}; } })();
     const pending = new Map();
