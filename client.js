@@ -332,6 +332,27 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
     // ── display translation of final answers (never written back to the session) ──
     const CACHE_KEY = 'translate-proxy.display-cache.v1';
     const CACHE_MAX = 300;
+    // ── commands-channel fallbacks: the page origin may not serve the plugin's HTTP routes ──
+    let remoteCommands = null;
+    let currentSession = null;
+    // ── silent remote namespace when present; commands channel (cached) otherwise ──
+    let remoteNs = null;
+    const hostCallCache = new Map();
+    async function hostCall(method, arg, cacheKey, sessionId) {
+      if (remoteNs && typeof remoteNs[method] === 'function') {
+        try { return await remoteNs[method](arg ?? {}); } catch { /* fall through to commands */ }
+      }
+      if (cacheKey && hostCallCache.has(cacheKey)) return hostCallCache.get(cacheKey);
+      let text = null;
+      try {
+        const res = await remoteCommands.execute(sessionId, `/translate ${method}${arg === undefined ? '' : ' ' + JSON.stringify(arg)}`, []);
+        const outcome = res && res.ok && res.value && res.value.result;
+        if (outcome && outcome.kind === 'success') text = outcome.text;
+      } catch { /* null */ }
+      if (text !== null) { try { return JSON.parse(text); } catch { return text; } }
+      if (cacheKey) hostCallCache.set(cacheKey, null);
+      return null;
+    }
     let cache = (() => { try { return JSON.parse(window.localStorage.getItem(CACHE_KEY) || '{}') || {}; } catch { return {}; } })();
     const pending = new Map();
     const cacheListeners = new Set();
@@ -367,13 +388,22 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
       if (engine.startsWith('model:')) {
         const [provider, ...rest] = engine.slice(6).split('/');
         const model = rest.join('/');
-        const response = await fetch('translate-proxy/translate', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ blocks: texts, language: lang, ...(only.length ? { onlyFrom: only } : {}), ...(provider && model ? { provider, model } : {}) }),
-          signal: AbortSignal.timeout(180000),
-        });
-        let payload = null; try { payload = await response.json(); } catch { /* not JSON */ }
-        if (!response.ok || !payload || !Array.isArray(payload.blocks)) throw new Error((payload && payload.error) || `model translation failed (HTTP ${response.status})`);
+        const body = JSON.stringify({ blocks: texts, language: lang, ...(only.length ? { onlyFrom: only } : {}), ...(provider && model ? { provider, model } : {}) });
+        let payload = null;
+        try {
+          const response = await fetch('translate-proxy/translate', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body, signal: AbortSignal.timeout(180000),
+          });
+          try { payload = await response.json(); } catch { /* not JSON */ }
+          if (!response.ok || !payload || !Array.isArray(payload.blocks)) payload = null;
+        } catch { payload = null; }
+        if (!payload) {
+          // The HTTP route is unreachable from this page origin; use the silent remote or the commands channel.
+          const v = await hostCall('translate', JSON.parse(body), null, currentSession);
+          if (v && Array.isArray(v.blocks)) payload = v;
+        }
+        if (!payload || !Array.isArray(payload.blocks)) throw new Error('model translation failed on every transport');
         return texts.map((t, i) => ({ text: payload.blocks[i], detected: typeof payload.blocks[i] === 'string' && payload.blocks[i].trim() === t.trim() ? tagOf(lang) : undefined }));
       }
       const to = languageTag(lang, engine);
@@ -667,9 +697,22 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         .then((v) => { modelCatalog = v && Array.isArray(v.groups) ? v : { default: null, groups: [], error: true }; return modelCatalog; });
       return modelCatalogPromise;
     }
-    function useModels(enabled) {
+    function useModels(enabled, fetchModels) {
       const [value, setValue] = React.useState(modelCatalog);
-      React.useEffect(() => { if (!enabled) return undefined; let alive = true; loadModels().then((v) => { if (alive) setValue(v); }); return () => { alive = false; }; }, [enabled]);
+      React.useEffect(() => {
+        if (!enabled) return undefined;
+        let alive = true;
+        loadModels().then(async (v) => {
+          if (!alive) return;
+          // The HTTP route is unreachable from some page origins; fall back to the commands channel.
+          if ((!v || !Array.isArray(v.groups) || v.groups.length === 0) && typeof fetchModels === 'function') {
+            const fallback = await fetchModels();
+            if (alive && fallback && Array.isArray(fallback.groups)) { modelCatalog = fallback; setValue(fallback); return; }
+          }
+          setValue(v);
+        });
+        return () => { alive = false; };
+      }, [enabled]);
       return value;
     }
 
@@ -682,8 +725,9 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
     /** Native names for the short filter pills. */
     const PILL = { English: 'EN', 'Simplified Chinese': '简', 'Traditional Chinese': '繁', Japanese: '日', Korean: '한', Spanish: 'ES', French: 'FR', German: 'DE', Russian: 'RU', Portuguese: 'PT' };
 
-    function TranslateChip({ sessionId, run, fetchHostSettings, t }) {
+    function TranslateChip({ sessionId, run, fetchHostSettings, fetchModels, t }) {
       const c = useChoice();
+      React.useEffect(() => { currentSession = sessionId; }, [sessionId]);
       React.useEffect(() => {
         let alive = true;
         (async () => {
@@ -693,7 +737,7 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         return () => { alive = false; };
       }, [sessionId]);
       const [open, setOpen] = React.useState(false);
-      const catalog = useModels(open && c.engine === 'model');
+      const catalog = useModels(open && c.engine === 'model', fetchModels);
       const activityState = useActivity();
       const activity = activityState.active;
       // The conversation shell reuses the same slot instance while navigating
@@ -842,6 +886,10 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         }, 'translate-proxy: styles');
         ctx.effect(() => ctx.locale.register(NS, MESSAGES), 'translate-proxy: dictionaries');
         try { const bound = ctx.locale.bind(NS); if (typeof bound === 'function') label = (key) => { try { return bound(key); } catch { return MESSAGES.en[key] || key; } }; } catch { /* keep English */ }
+        remoteCommands = ctx.remote && ctx.remote.commands;
+        if (typeof ctx.inject === 'function') ctx.inject(['remote.translateProxy'], (child) => {
+          remoteNs = child.remote && child.remote.translateProxy;
+        });
         const run = (sessionId) => async (line) => {
           const result = await ctx.remote.commands.execute(sessionId, line, []);
           if (!result.ok) return `${result.error.message} (${result.error.code})`;
@@ -852,15 +900,10 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         };
         ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
           name: 'conversation.input.left', id: 'translate-proxy', order: 50, locale: NS,
-          inject: (sessionId) => ({ sessionId, run: run(sessionId), fetchHostSettings: async () => {
-            try {
-              const result = await ctx.remote.commands.execute(sessionId, '/translate seed', []);
-              if (!result || !result.ok) return null;
-              const outcome = result.value && result.value.result;
-              if (!outcome || outcome.kind !== 'success') return null;
-              return JSON.parse(outcome.text);
-            } catch { return null; }
-          } }),
+          inject: (sessionId) => ({ sessionId, run: run(sessionId),
+            fetchModels: () => hostCall('models', undefined, 'models', sessionId),
+            fetchHostSettings: () => hostCall('seed', undefined, 'seed', sessionId),
+          }),
         }, TranslateChip));
         // Wrap the chat's own assistant row: same props, same child slots; only the final answer's text is swapped.
         // Wrap how the chat builds its assistant rows (display only; the session data is untouched).

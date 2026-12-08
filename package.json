@@ -1,11 +1,11 @@
 {
   "name": "dsh-translate-proxy",
-  "version": "2.9.2",
+  "version": "2.9.4",
   "private": true,
   "description": "Translates only your request and the agent's final answer; the agent's intermediate work stays untranslated.",
   "type": "module",
   "exports": {
-    ".": "./lib/host-2.9.2.js",
+    ".": "./lib/host-2.9.4.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./client": "./client.js"
@@ -16,7 +16,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "typert.host.js",
+    "typert.remote-client.js"
   ],
   "dsh": {
     "bundle": {
