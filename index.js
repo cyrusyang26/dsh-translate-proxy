@@ -20,7 +20,7 @@ export const name = 'translate-proxy';
 export const inject = ['llm'];
 
 /** Defaults; the row's `config` (cordis.patch.yml or /translate) overrides them. */
-const DEFAULTS = { enabled: true, targetLanguage: 'English', userLanguage: 'target', sourceOnly: '', engine: 'model', provider: '', model: '', display: 'translation', maxOutputTokens: 8192, timeoutMs: 120000 };
+const DEFAULTS = { enabled: true, targetLanguage: 'English', userLanguage: 'target', sourceOnly: '', engine: 'model', provider: '', model: '', maxOutputTokens: 8192, timeoutMs: 120000 };
 
 const read = (v) => (v !== null && typeof v === 'object' && typeof v.get === 'function' ? v.get() : v);
 const deepFreeze = (o) => {
@@ -32,7 +32,6 @@ const deepFreeze = (o) => {
 };
 
 export const ENGINES = ['model', 'bing', 'google'];
-export const DISPLAYS = ['translation', 'bilingual', 'both'];
 
 /** Language names (English or native) and tags -> BCP-47 tag for machine translation. */
 const LANGUAGE_TAGS = {
@@ -215,7 +214,6 @@ export const Config = z === undefined ? undefined : z.object({
   userLanguage: z.string().default('target').description('Language the final answer is translated into; "target" = same as targetLanguage, "off" = shown as written.').volatile(),
   engine: z.union(['model', 'bing', 'google']).default('model').description('Translation method: the session model, Bing, or Google.').volatile(),
   sourceOnly: z.string().default('').description('Comma-separated languages: only sentences in these languages are translated; empty = all.').volatile(),
-  display: z.union(['translation', 'bilingual', 'both']).default('translation').description('How translated answers are displayed: translation only, sentence-by-sentence bilingual, or translation plus the original.').volatile(),
 });
 
 /** Mark one `@Remote(method)` method without decorator syntax (same technique as dsh-rea). */
@@ -292,7 +290,6 @@ export async function apply(ctx, rawConfig) {
     engine: ENGINES.includes(String(read(config.engine))) ? String(read(config.engine)) : 'model',
     provider: String(read(config.provider) || ''),
     model: String(read(config.model) || ''),
-    display: DISPLAYS.includes(String(read(config.display))) ? String(read(config.display)) : 'translation',
     maxTokens: Number(read(config.maxOutputTokens) || 8192),
     timeoutMs: Number(read(config.timeoutMs) || 120000),
   });
@@ -621,11 +618,7 @@ export async function apply(ctx, rawConfig) {
     try {
       const protocol = await import('@deepseek-ai/dsh-typert-protocol');
       class TranslateProxyRemote extends protocol.TypertRemoteService {
-        constructor(context) { super(context, 'translateProxy', { namespace: 'translateProxy' }); }
-        /** The model catalog for the dropdown (silent remote, no session-log row). */
-        async models() { return catalog(); }
-        /** Translate reply blocks (silent remote, no session-log row). */
-        async translate(request) { return translateBlocks(request); }
+        constructor(context) { super(context, 'translateProxy'); }
         /** Translate a sample with the saved settings (settings page "Test" button). */
         async test(request) {
           const text = String(request?.text ?? '').slice(0, 2000);
@@ -653,20 +646,10 @@ export async function apply(ctx, rawConfig) {
       }
       markRemoteMethod(protocol.Remote, TranslateProxyRemote.prototype, 'status');
       markRemoteMethod(protocol.Remote, TranslateProxyRemote.prototype, 'test');
-      markRemoteMethod(protocol.Remote, TranslateProxyRemote.prototype, 'models');
-      markRemoteMethod(protocol.Remote, TranslateProxyRemote.prototype, 'translate');
       new TranslateProxyRemote(ctx);
     } catch (error) {
       logger.warn?.(`status endpoint unavailable: ${error?.message ?? error}`);
     }
-  }
-
-  // ── publish the remote invocations so the client gets a silent translateProxy namespace ──
-  try {
-    const { TYPERT } = await import('./typert.host.js');
-    if (typeof ctx.inject === 'function') ctx.inject(['typert'], (child) => child.effect(() => child.typert.register(TYPERT), 'translate-proxy: typert contribution'));
-  } catch (error) {
-    logger.warn?.(`typert contribution unavailable: ${error?.message ?? error}`);
   }
 
   // ── HTTP routes for the Web UI (same-origin, gated by the app's login check) ──
@@ -778,8 +761,8 @@ export async function apply(ctx, rawConfig) {
   const registerCommand = (owner, commands) => {
     owner.effect(() => commands.register({
       name: 'translate',
-      description: 'Translation: /translate input <language|off> | output <language|same|off> | only <languages|all> | engine <model|bing|google> | display <translation|bilingual|both> | on | off',
-      input: { hint: 'input <language|off> | output <language|same|off> | engine <model|bing|google> | display <translation|bilingual|both> | on | off' },
+      description: 'Translation: /translate input <language|off> | output <language|same|off> | only <languages|all> | engine <model|bing|google> | on | off',
+      input: { hint: 'input <language|off> | output <language|same|off> | engine <model|bing|google> | on | off' },
       handler: async ({ rawInput }) => {
         const arg = String(rawInput ?? '').trim();
         const status = (patch = {}) => {
@@ -798,11 +781,6 @@ export async function apply(ctx, rawConfig) {
             : `Translation is off (method: ${via}).`;
         };
         if (arg === '' || arg === 'status') return { kind: 'success', text: status() };
-        if (arg === 'seed') {
-          const c = cfg();
-          return { kind: 'success', text: JSON.stringify({ enabled: c.enabled, targetLanguage: c.target, userLanguage: c.user, engine: c.engine, provider: c.provider, model: c.model, sourceOnly: c.only, display: c.display }) };
-        }
-        if (arg === 'models') return { kind: 'success', text: JSON.stringify(await catalog()) };
         if (/^translate\s+/i.test(arg)) {
           let body = null; try { body = JSON.parse(arg.replace(/^translate\s+/i, '')); } catch { body = null; }
           try { return { kind: 'success', text: JSON.stringify(await translateBlocks(body)) }; }
@@ -824,11 +802,6 @@ export async function apply(ctx, rawConfig) {
         else if (/^(output|out|user)\s+/i.test(arg)) {
           const v = arg.replace(/^(output|out|user)\s+/i, '').trim();
           patch = { enabled: true, userLanguage: /^(same|target)$/i.test(v) ? 'target' : v };
-        }
-        else if (/^display\s+/i.test(arg)) {
-          const v = arg.replace(/^display\s+/i, '').trim().toLowerCase();
-          if (!DISPLAYS.includes(v)) return { kind: 'error', text: 'Usage: /translate display translation | bilingual | both' };
-          patch = { display: v };
         }
         else {
           // Validate: a stale client or a mis-parsed line must never write garbage into targetLanguage.

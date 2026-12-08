@@ -16,9 +16,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md",
-    "typert.host.js",
-    "typert.remote-client.js"
+    "README.md"
   ],
   "dsh": {
     "bundle": {

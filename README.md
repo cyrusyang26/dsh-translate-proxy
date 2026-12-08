@@ -81,7 +81,7 @@ Every translated answer also has its own switch for viewing the model's original
 | `/translate output <language>` | Sets the language replies are shown in. `same` follows the input language; `off` shows replies as written. |
 | `/translate only <languages>` | Translates only sentences in these comma-separated languages. `all` removes the filter. |
 | `/translate engine <engine>` | `model`, `bing`, `google`, or a specific `<provider>/<model>` route. |
-| `/translate display <mode>` | Sets how translated answers are shown: `translation`, `bilingual`, or `both` (translation + original). |
+
 | `/translate on` · `/translate off` | Turns translation on or off. |
 | `/translate status` | Shows the current settings. |
 

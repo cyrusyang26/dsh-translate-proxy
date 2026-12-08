@@ -292,20 +292,6 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
       try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(choice)); } catch { /* private mode */ }
       for (const fn of choiceListeners) fn(choice);
     }
-    /** Map a persisted host-config object onto the panel choice and apply it. */
-    function applyHostSettings(v) {
-      if (!v || typeof v !== 'object') return;
-      const next = {};
-      if (typeof v.enabled === 'boolean') next.enabled = v.enabled;
-      if (typeof v.targetLanguage === 'string') next.input = v.targetLanguage || 'English';
-      if (typeof v.userLanguage === 'string') next.output = v.userLanguage === 'auto' ? 'target' : (v.userLanguage || 'target');
-      if (ENGINES.includes(v.engine)) next.engine = v.engine;
-      if (typeof v.provider === 'string') next.provider = v.provider;
-      if (typeof v.model === 'string') next.model = v.model;
-      if (Array.isArray(v.sourceOnly)) next.sourceOnly = v.sourceOnly;
-      if (typeof v.display === 'string') next.display = v.display;
-      setChoice(next);
-    }
     function useChoice() {
       const [value, setValue] = React.useState(choice);
       React.useEffect(() => { choiceListeners.add(setValue); return () => { choiceListeners.delete(setValue); }; }, []);
@@ -697,22 +683,9 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         .then((v) => { modelCatalog = v && Array.isArray(v.groups) ? v : { default: null, groups: [], error: true }; return modelCatalog; });
       return modelCatalogPromise;
     }
-    function useModels(enabled, fetchModels) {
+    function useModels(enabled) {
       const [value, setValue] = React.useState(modelCatalog);
-      React.useEffect(() => {
-        if (!enabled) return undefined;
-        let alive = true;
-        loadModels().then(async (v) => {
-          if (!alive) return;
-          // The HTTP route is unreachable from some page origins; fall back to the commands channel.
-          if ((!v || !Array.isArray(v.groups) || v.groups.length === 0) && typeof fetchModels === 'function') {
-            const fallback = await fetchModels();
-            if (alive && fallback && Array.isArray(fallback.groups)) { modelCatalog = fallback; setValue(fallback); return; }
-          }
-          setValue(v);
-        });
-        return () => { alive = false; };
-      }, [enabled]);
+      React.useEffect(() => { if (!enabled) return undefined; let alive = true; loadModels().then((v) => { if (alive) setValue(v); }); return () => { alive = false; }; }, [enabled]);
       return value;
     }
 
@@ -725,19 +698,11 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
     /** Native names for the short filter pills. */
     const PILL = { English: 'EN', 'Simplified Chinese': '简', 'Traditional Chinese': '繁', Japanese: '日', Korean: '한', Spanish: 'ES', French: 'FR', German: 'DE', Russian: 'RU', Portuguese: 'PT' };
 
-    function TranslateChip({ sessionId, run, fetchHostSettings, fetchModels, t }) {
+    function TranslateChip({ sessionId, run, t }) {
       const c = useChoice();
       React.useEffect(() => { currentSession = sessionId; }, [sessionId]);
-      React.useEffect(() => {
-        let alive = true;
-        (async () => {
-          const v = await fetchHostSettings();
-          if (alive) applyHostSettings(v);
-        })();
-        return () => { alive = false; };
-      }, [sessionId]);
       const [open, setOpen] = React.useState(false);
-      const catalog = useModels(open && c.engine === 'model', fetchModels);
+      const catalog = useModels(open && c.engine === 'model');
       const activityState = useActivity();
       const activity = activityState.active;
       // The conversation shell reuses the same slot instance while navigating
@@ -768,7 +733,7 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         only: (v) => { const next = v === '' ? [] : only.includes(v) ? only.filter((x) => x !== v) : [...only, v]; apply(`/translate only ${next.length ? next.join(',') : 'all'}`, { enabled: true, sourceOnly: next }); },
         engine: (v) => { if (v !== c.engine) apply(`/translate engine ${v}`, v === 'model' ? { engine: 'model', provider: '', model: '' } : { engine: v }); },
         model: (v) => { if (v === '') apply('/translate engine model', { engine: 'model', provider: '', model: '' }); else { const i = v.indexOf('/'); apply(`/translate engine ${v}`, { engine: 'model', provider: v.slice(0, i), model: v.slice(i + 1) }); } },
-        show: (mode) => apply(`/translate display ${mode}`, { display: mode, showOriginal: mode === 'both' }),
+        show: (mode) => setChoice({ display: mode, showOriginal: mode === 'both' }),
       };
       // close on Escape / outside click
       React.useEffect(() => {
@@ -886,10 +851,6 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         }, 'translate-proxy: styles');
         ctx.effect(() => ctx.locale.register(NS, MESSAGES), 'translate-proxy: dictionaries');
         try { const bound = ctx.locale.bind(NS); if (typeof bound === 'function') label = (key) => { try { return bound(key); } catch { return MESSAGES.en[key] || key; } }; } catch { /* keep English */ }
-        remoteCommands = ctx.remote && ctx.remote.commands;
-        if (typeof ctx.inject === 'function') ctx.inject(['remote.translateProxy'], (child) => {
-          remoteNs = child.remote && child.remote.translateProxy;
-        });
         const run = (sessionId) => async (line) => {
           const result = await ctx.remote.commands.execute(sessionId, line, []);
           if (!result.ok) return `${result.error.message} (${result.error.code})`;
@@ -900,10 +861,7 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         };
         ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
           name: 'conversation.input.left', id: 'translate-proxy', order: 50, locale: NS,
-          inject: (sessionId) => ({ sessionId, run: run(sessionId),
-            fetchModels: () => hostCall('models', undefined, 'models', sessionId),
-            fetchHostSettings: () => hostCall('seed', undefined, 'seed', sessionId),
-          }),
+          inject: (sessionId) => ({ sessionId, run: run(sessionId) }),
         }, TranslateChip));
         // Wrap the chat's own assistant row: same props, same child slots; only the final answer's text is swapped.
         // Wrap how the chat builds its assistant rows (display only; the session data is untouched).
