@@ -292,6 +292,20 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
       try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(choice)); } catch { /* private mode */ }
       for (const fn of choiceListeners) fn(choice);
     }
+    /** Map a persisted host-config object onto the panel choice and apply it. */
+    function applyHostSettings(v) {
+      if (!v || typeof v !== 'object') return;
+      const next = {};
+      if (typeof v.enabled === 'boolean') next.enabled = v.enabled;
+      if (typeof v.targetLanguage === 'string') next.input = v.targetLanguage || 'English';
+      if (typeof v.userLanguage === 'string') next.output = v.userLanguage === 'auto' ? 'target' : (v.userLanguage || 'target');
+      if (ENGINES.includes(v.engine)) next.engine = v.engine;
+      if (typeof v.provider === 'string') next.provider = v.provider;
+      if (typeof v.model === 'string') next.model = v.model;
+      if (Array.isArray(v.sourceOnly)) next.sourceOnly = v.sourceOnly;
+      if (typeof v.display === 'string') next.display = v.display;
+      setChoice(next);
+    }
     function useChoice() {
       const [value, setValue] = React.useState(choice);
       React.useEffect(() => { choiceListeners.add(setValue); return () => { choiceListeners.delete(setValue); }; }, []);
@@ -668,8 +682,16 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
     /** Native names for the short filter pills. */
     const PILL = { English: 'EN', 'Simplified Chinese': '简', 'Traditional Chinese': '繁', Japanese: '日', Korean: '한', Spanish: 'ES', French: 'FR', German: 'DE', Russian: 'RU', Portuguese: 'PT' };
 
-    function TranslateChip({ sessionId, run, t }) {
+    function TranslateChip({ sessionId, run, fetchHostSettings, t }) {
       const c = useChoice();
+      React.useEffect(() => {
+        let alive = true;
+        (async () => {
+          const v = await fetchHostSettings();
+          if (alive) applyHostSettings(v);
+        })();
+        return () => { alive = false; };
+      }, [sessionId]);
       const [open, setOpen] = React.useState(false);
       const catalog = useModels(open && c.engine === 'model');
       const activityState = useActivity();
@@ -820,31 +842,11 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         }, 'translate-proxy: styles');
         ctx.effect(() => ctx.locale.register(NS, MESSAGES), 'translate-proxy: dictionaries');
         try { const bound = ctx.locale.bind(NS); if (typeof bound === 'function') label = (key) => { try { return bound(key); } catch { return MESSAGES.en[key] || key; } }; } catch { /* keep English */ }
-        // Seed the panel from the persisted host config: the browser cache is per origin and the
-        // Web GUI port changes on every restart, so without this the panel resets to defaults.
-        // The remote namespace arrives through a dynamic inject — a static one would hold the
-        // whole client module hostage while the namespace is missing; the HTTP route is a
-        // fallback either way.
-        const seed = (v) => {
-          if (!v || typeof v !== 'object') return;
-          const next = {};
-          if (typeof v.enabled === 'boolean') next.enabled = v.enabled;
-          if (typeof v.targetLanguage === 'string') next.input = v.targetLanguage || 'English';
-          if (typeof v.userLanguage === 'string') next.output = v.userLanguage === 'auto' ? 'target' : (v.userLanguage || 'target');
-          if (ENGINES.includes(v.engine)) next.engine = v.engine;
-          if (typeof v.provider === 'string') next.provider = v.provider;
-          if (typeof v.model === 'string') next.model = v.model;
-          if (Array.isArray(v.sourceOnly)) next.sourceOnly = v.sourceOnly;
-          if (typeof v.display === 'string') next.display = v.display;
-          setChoice(next);
-        };
+        // Seed the panel from the persisted host config over HTTP; the chip re-seeds through the
+        // commands channel on mount, which is the transport proven to work on every page.
         fetch('translate-proxy/status', { headers: { accept: 'application/json' } })
           .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-          .then(seed);
-        if (typeof ctx.inject === 'function') ctx.inject(['remote.translateProxy'], (child) => {
-          const remote = child.remote && child.remote.translateProxy;
-          if (remote && typeof remote.status === 'function') remote.status({}).then(seed, () => undefined);
-        });
+          .then(applyHostSettings);
         const run = (sessionId) => async (line) => {
           const result = await ctx.remote.commands.execute(sessionId, line, []);
           if (!result.ok) return `${result.error.message} (${result.error.code})`;
@@ -855,7 +857,15 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         };
         ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
           name: 'conversation.input.left', id: 'translate-proxy', order: 50, locale: NS,
-          inject: (sessionId) => ({ sessionId, run: run(sessionId) }),
+          inject: (sessionId) => ({ sessionId, run: run(sessionId), fetchHostSettings: async () => {
+            try {
+              const result = await ctx.remote.commands.execute(sessionId, '/translate seed', []);
+              if (!result || !result.ok) return null;
+              const outcome = result.value && result.value.result;
+              if (!outcome || outcome.kind !== 'success') return null;
+              return JSON.parse(outcome.text);
+            } catch { return null; }
+          } }),
         }, TranslateChip));
         // Wrap the chat's own assistant row: same props, same child slots; only the final answer's text is swapped.
         // Wrap how the chat builds its assistant rows (display only; the session data is untouched).

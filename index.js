@@ -784,6 +784,10 @@ export async function apply(ctx, rawConfig) {
             : `Translation is off (method: ${via}).`;
         };
         if (arg === '' || arg === 'status') return { kind: 'success', text: status() };
+        if (arg === 'seed') {
+          const c = cfg();
+          return { kind: 'success', text: JSON.stringify({ enabled: c.enabled, targetLanguage: c.target, userLanguage: c.user, engine: c.engine, provider: c.provider, model: c.model, sourceOnly: c.only, display: c.display }) };
+        }
         let patch;
         if (arg === 'off') patch = { enabled: false };
         else if (arg === 'on') patch = { enabled: true };
