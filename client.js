@@ -809,7 +809,7 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.commands', 'remote.translateProxy', 'uiConversation'],
+      inject: ['slots', 'locale', 'remote', 'remote.commands', 'uiConversation'],
       apply(ctx) {
         ctx.effect(() => {
           const tag = document.createElement('style');
@@ -822,30 +822,29 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         try { const bound = ctx.locale.bind(NS); if (typeof bound === 'function') label = (key) => { try { return bound(key); } catch { return MESSAGES.en[key] || key; } }; } catch { /* keep English */ }
         // Seed the panel from the persisted host config: the browser cache is per origin and the
         // Web GUI port changes on every restart, so without this the panel resets to defaults.
-        // Prefer the authenticated remote channel (the same one /translate commands use); the
-        // HTTP route is a fallback for pages where the remote face is not mounted yet.
-        ctx.effect(() => {
-          let alive = true;
-          const seed = (v) => {
-            if (!alive || !v || typeof v !== 'object') return;
-            const next = {};
-            if (typeof v.enabled === 'boolean') next.enabled = v.enabled;
-            if (typeof v.targetLanguage === 'string') next.input = v.targetLanguage || 'English';
-            if (typeof v.userLanguage === 'string') next.output = v.userLanguage === 'auto' ? 'target' : (v.userLanguage || 'target');
-            if (ENGINES.includes(v.engine)) next.engine = v.engine;
-            if (typeof v.provider === 'string') next.provider = v.provider;
-            if (typeof v.model === 'string') next.model = v.model;
-            if (Array.isArray(v.sourceOnly)) next.sourceOnly = v.sourceOnly;
-            if (typeof v.display === 'string') next.display = v.display;
-            setChoice(next);
-          };
-          const remote = ctx.remote && ctx.remote.translateProxy;
+        // The remote namespace arrives through a dynamic inject — a static one would hold the
+        // whole client module hostage while the namespace is missing; the HTTP route is a
+        // fallback either way.
+        const seed = (v) => {
+          if (!v || typeof v !== 'object') return;
+          const next = {};
+          if (typeof v.enabled === 'boolean') next.enabled = v.enabled;
+          if (typeof v.targetLanguage === 'string') next.input = v.targetLanguage || 'English';
+          if (typeof v.userLanguage === 'string') next.output = v.userLanguage === 'auto' ? 'target' : (v.userLanguage || 'target');
+          if (ENGINES.includes(v.engine)) next.engine = v.engine;
+          if (typeof v.provider === 'string') next.provider = v.provider;
+          if (typeof v.model === 'string') next.model = v.model;
+          if (Array.isArray(v.sourceOnly)) next.sourceOnly = v.sourceOnly;
+          if (typeof v.display === 'string') next.display = v.display;
+          setChoice(next);
+        };
+        fetch('translate-proxy/status', { headers: { accept: 'application/json' } })
+          .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+          .then(seed);
+        if (typeof ctx.inject === 'function') ctx.inject(['remote.translateProxy'], (child) => {
+          const remote = child.remote && child.remote.translateProxy;
           if (remote && typeof remote.status === 'function') remote.status({}).then(seed, () => undefined);
-          fetch('translate-proxy/status', { headers: { accept: 'application/json' } })
-            .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-            .then(seed);
-          return () => { alive = false; };
-        }, 'translate-proxy: seed panel from host config');
+        });
         const run = (sessionId) => async (line) => {
           const result = await ctx.remote.commands.execute(sessionId, line, []);
           if (!result.ok) return `${result.error.message} (${result.error.code})`;
