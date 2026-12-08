@@ -809,7 +809,7 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.commands', 'uiConversation'],
+      inject: ['slots', 'locale', 'remote', 'remote.commands', 'remote.translateProxy', 'uiConversation'],
       apply(ctx) {
         ctx.effect(() => {
           const tag = document.createElement('style');
