@@ -81,6 +81,7 @@ Every translated answer also has its own switch for viewing the model's original
 | `/translate output <language>` | Sets the language replies are shown in. `same` follows the input language; `off` shows replies as written. |
 | `/translate only <languages>` | Translates only sentences in these comma-separated languages. `all` removes the filter. |
 | `/translate engine <engine>` | `model`, `bing`, `google`, or a specific `<provider>/<model>` route. |
+
 | `/translate on` · `/translate off` | Turns translation on or off. |
 | `/translate status` | Shows the current settings. |
 
@@ -104,6 +105,7 @@ A failed attempt is retried once, then a fallback engine is tried (Bing and Goog
 ### Replies
 
 Assistant output is transformed only in the browser. The original response remains unchanged in the session and in the model context. Completed answers are translated after streaming finishes, then cached locally for fast redisplay.
+With the model engine, the reply route falls back to Bing and then Google when the model misbehaves, so a translated answer still appears.
 
 ## Configuration
 

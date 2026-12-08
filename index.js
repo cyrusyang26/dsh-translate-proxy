@@ -203,6 +203,7 @@ const SYSTEM = [
   'Write the translation inside <translation></translation> tags. Anything outside the tags is discarded.',
   'Preserve Markdown, code blocks, inline code, file paths, URLs, identifiers, commands, and numbers exactly.',
   'If the source text is already entirely in the target language, copy it unchanged inside the tags.',
+  'Reply with exactly one <translation> element and nothing else, even when the source is already entirely in the target language.',
 ].join('\n');
 
 let z;
@@ -370,8 +371,13 @@ export async function apply(ctx, rawConfig) {
       }
       if (finish && finish.kind !== 'stop') throw new Error(`translation finished with ${finish.kind}${finish.failure ? `: ${finish.failure.message}` : ''}`);
       const tagged = /<translation>([\s\S]*?)(?:<\/translation>|$)/i.exec(out);
-      if (!tagged) throw new Error('translation response had no <translation> tags');
-      out = tagged[1].trim();
+      if (tagged) out = tagged[1].trim();
+      else {
+        // The model skipped the tag wrapper — common when it deems the source already in the target
+        // language or when it answers in Markdown: accept the whole reply as the translation.
+        out = out.trim().replace(/^```[a-zA-Z]*[ \t]*\r?\n?/, '').replace(/\r?\n?```[ \t]*$/, '').trim();
+        out = out.replace(/^(?:translation|translate|перевод)\s*:\s*/i, '').trim();
+      }
       if (out === '') throw new Error('empty translation');
       return out;
     } finally {
@@ -649,6 +655,63 @@ export async function apply(ctx, rawConfig) {
   // ── HTTP routes for the Web UI (same-origin, gated by the app's login check) ──
   //    GET  /translate-proxy/models     -> { default, groups: [{ id, name, models: [{ id, name }] }] }
   //    POST /translate-proxy/translate  { blocks: string[], language, provider?, model? } -> { blocks: string[], model }
+  const defaultRoute = () => {
+    const c = cfg();
+    if (c.provider && c.model) return { provider: c.provider, model: c.model };
+    const sel = ctx.get('agentDefaultModel')?.currentSelection?.();
+    return sel ? { provider: sel.provider, model: sel.model } : undefined;
+  };
+  const catalog = async () => {
+    const groups = [];
+    for (const p of ctx.llm.listProviders?.() ?? []) {
+      try {
+        const models = await ctx.llm.listModels(p.id);
+        if (models.length > 0) groups.push({ id: p.id, name: p.name || p.id, models: models.map((m) => ({ id: m.id, name: m.name || m.id })) });
+      } catch { /* provider unavailable */ }
+    }
+    return { default: defaultRoute() ?? null, groups };
+  };
+  const translateBlocks = async (body) => {
+    const blocks = Array.isArray(body?.blocks) ? body.blocks.filter((b) => typeof b === 'string').slice(0, 50) : null;
+    const language = typeof body?.language === 'string' ? body.language.slice(0, 80) : '';
+    const onlyFrom = Array.isArray(body?.onlyFrom) ? body.onlyFrom.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.slice(0, 60)).slice(0, 10) : [];
+    const onlyRule = onlyFrom.length > 0 ? ` Translate ONLY the sentences written in ${onlyFrom.join(' or ')}; copy every other sentence, word, code block and formatting unchanged.` : '';
+    if (!blocks || blocks.length === 0 || !language) throw new Error('blocks and language are required');
+    const route = typeof body.provider === 'string' && body.provider && typeof body.model === 'string' && body.model
+      ? { provider: body.provider, model: body.model } : defaultRoute();
+    if (!route) throw new Error('no model configured');
+    const controller = new AbortController();
+    const instruction = blocks.length === 1
+      ? `Translate into ${language}.${onlyRule}`
+      : `Translate into ${language}.${onlyRule} The text contains ${blocks.length} <block id="N"> elements; translate the content of each and keep every <block id="N"> tag and its id exactly.`;
+    const joined = blocks.length === 1 ? blocks[0] : blocks.map((b, i) => `<block id="${i + 1}">\n${b}\n</block>`).join('\n');
+    let out = null;
+    let used = `${route.provider}/${route.model}`;
+    try {
+      const translated = await modelTranslate(joined, instruction, route, undefined, controller.signal, true);
+      if (blocks.length === 1) out = [translated];
+      else {
+        out = blocks.map((_, i) => { const m = new RegExp(`<block id="${i + 1}">\\s*([\\s\\S]*?)\\s*</block>`).exec(translated); return m ? m[1].trim() : null; });
+        if (out.some((x) => x === null)) {   // the model broke the markers: translate block by block
+          out = [];
+          for (const b of blocks) out.push(await modelTranslate(b, `Translate into ${language}.${onlyRule}`, route, undefined, controller.signal, true));
+        }
+      }
+    } catch {
+      // The model misbehaved: fall back to the free machine engines so the reply still shows translated.
+      for (const engine of ['bing', 'google']) {
+        try {
+          const tag = languageTag(language, engine);
+          out = [];
+          for (const b of blocks) out.push((await machineTranslate(engine, b, tag, controller.signal)).text);
+          used = engine;
+          break;
+        } catch { /* try the next engine */ }
+      }
+    }
+    if (!out) throw new Error('translation failed on the model and on every fallback engine');
+    return { blocks: out, model: used };
+  };
   {
     const webServer = ctx.get('webServer');
     const connection = ctx.get('connection');
@@ -668,26 +731,13 @@ export async function apply(ctx, rawConfig) {
       for await (const chunk of req) { size += chunk.byteLength; if (size > 512 * 1024) { req.resume(); return null; } chunks.push(chunk); }
       return Buffer.concat(chunks, size).toString('utf8');
     };
-    const defaultRoute = () => {
-      const c = cfg();
-      if (c.provider && c.model) return { provider: c.provider, model: c.model };
-      const sel = ctx.get('agentDefaultModel')?.currentSelection?.();
-      return sel ? { provider: sel.provider, model: sel.model } : undefined;
-    };
     if (webServer && typeof webServer.register === 'function') {
       ctx.effect(() => webServer.register({
         kind: 'exact', path: '/translate-proxy/models',
         handler: async (req, res) => {
           if (rejected(req, res)) return;
           if (req.method !== 'GET') { res.statusCode = 405; res.setHeader('allow', 'GET'); res.end(); return; }
-          const groups = [];
-          for (const p of ctx.llm.listProviders?.() ?? []) {
-            try {
-              const models = await ctx.llm.listModels(p.id);
-              if (models.length > 0) groups.push({ id: p.id, name: p.name || p.id, models: models.map((m) => ({ id: m.id, name: m.name || m.id })) });
-            } catch { /* provider unavailable */ }
-          }
-          sendJson(res, 200, { default: defaultRoute() ?? null, groups });
+          sendJson(res, 200, await catalog());
         },
       }), 'translate-proxy: GET /translate-proxy/models');
       ctx.effect(() => webServer.register({
@@ -697,32 +747,8 @@ export async function apply(ctx, rawConfig) {
           if (req.method !== 'POST') { res.statusCode = 405; res.setHeader('allow', 'POST'); res.end(); return; }
           let body;
           try { body = JSON.parse((await readBody(req)) ?? 'null'); } catch { body = null; }
-          const blocks = Array.isArray(body?.blocks) ? body.blocks.filter((b) => typeof b === 'string').slice(0, 50) : null;
-          const language = typeof body?.language === 'string' ? body.language.slice(0, 80) : '';
-          const onlyFrom = Array.isArray(body?.onlyFrom) ? body.onlyFrom.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.slice(0, 60)).slice(0, 10) : [];
-          const onlyRule = onlyFrom.length > 0 ? ` Translate ONLY the sentences written in ${onlyFrom.join(' or ')}; copy every other sentence, word, code block and formatting unchanged.` : '';
-          if (!blocks || blocks.length === 0 || !language) { sendJson(res, 400, { error: 'blocks and language are required' }); return; }
-          const route = typeof body.provider === 'string' && body.provider && typeof body.model === 'string' && body.model
-            ? { provider: body.provider, model: body.model } : defaultRoute();
-          if (!route) { sendJson(res, 400, { error: 'no model configured' }); return; }
-          const controller = new AbortController();
-          res.on('close', () => { if (!res.writableEnded) controller.abort(new Error('client went away')); });
-          const instruction = blocks.length === 1
-            ? `Translate into ${language}.${onlyRule}`
-            : `Translate into ${language}.${onlyRule} The text contains ${blocks.length} <block id="N"> elements; translate the content of each and keep every <block id="N"> tag and its id exactly.`;
-          const joined = blocks.length === 1 ? blocks[0] : blocks.map((b, i) => `<block id="${i + 1}">\n${b}\n</block>`).join('\n');
           try {
-            const translated = await modelTranslate(joined, instruction, route, undefined, controller.signal, true);
-            let out;
-            if (blocks.length === 1) out = [translated];
-            else {
-              out = blocks.map((_, i) => { const m = new RegExp(`<block id="${i + 1}">\\s*([\\s\\S]*?)\\s*</block>`).exec(translated); return m ? m[1].trim() : null; });
-              if (out.some((x) => x === null)) {   // the model broke the markers: translate block by block
-                out = [];
-                for (const b of blocks) out.push(await modelTranslate(b, `Translate into ${language}.${onlyRule}`, route, undefined, controller.signal, true));
-              }
-            }
-            sendJson(res, 200, { blocks: out, model: `${route.provider}/${route.model}` });
+            sendJson(res, 200, await translateBlocks(body));
           } catch (error) {
             if (!res.writableEnded) sendJson(res, 502, { error: String(error?.message ?? error).slice(0, 300) });
           }
@@ -755,6 +781,11 @@ export async function apply(ctx, rawConfig) {
             : `Translation is off (method: ${via}).`;
         };
         if (arg === '' || arg === 'status') return { kind: 'success', text: status() };
+        if (/^translate\s+/i.test(arg)) {
+          let body = null; try { body = JSON.parse(arg.replace(/^translate\s+/i, '')); } catch { body = null; }
+          try { return { kind: 'success', text: JSON.stringify(await translateBlocks(body)) }; }
+          catch (error) { return { kind: 'error', text: String(error?.message ?? error) }; }
+        }
         let patch;
         if (arg === 'off') patch = { enabled: false };
         else if (arg === 'on') patch = { enabled: true };
@@ -772,7 +803,11 @@ export async function apply(ctx, rawConfig) {
           const v = arg.replace(/^(output|out|user)\s+/i, '').trim();
           patch = { enabled: true, userLanguage: /^(same|target)$/i.test(v) ? 'target' : v };
         }
-        else patch = { enabled: true, targetLanguage: arg };
+        else {
+          // Validate: a stale client or a mis-parsed line must never write garbage into targetLanguage.
+          try { languageTag(arg, 'bing'); } catch { return { kind: 'error', text: `Unknown language "${arg.slice(0, 60)}"; use a language name or code such as English, ru, ja.` }; }
+          patch = { enabled: true, targetLanguage: arg };
+        }
         const editor = ctx.get('configEditor');
         const entry = ctx.fiber?.entry;
         if (!editor || !entry) return { kind: 'error', text: 'Settings cannot be saved in this profile; edit the translate-proxy row in cordis.patch.yml instead.' };
