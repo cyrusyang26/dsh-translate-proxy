@@ -20,7 +20,7 @@ export const name = 'translate-proxy';
 export const inject = ['llm'];
 
 /** Defaults; the row's `config` (cordis.patch.yml or /translate) overrides them. */
-const DEFAULTS = { enabled: true, targetLanguage: 'English', userLanguage: 'target', sourceOnly: '', engine: 'model', provider: '', model: '', maxOutputTokens: 8192, timeoutMs: 120000 };
+const DEFAULTS = { enabled: true, targetLanguage: 'English', userLanguage: 'target', sourceOnly: '', engine: 'model', provider: '', model: '', display: 'translation', maxOutputTokens: 8192, timeoutMs: 120000 };
 
 const read = (v) => (v !== null && typeof v === 'object' && typeof v.get === 'function' ? v.get() : v);
 const deepFreeze = (o) => {
@@ -32,6 +32,7 @@ const deepFreeze = (o) => {
 };
 
 export const ENGINES = ['model', 'bing', 'google'];
+export const DISPLAYS = ['translation', 'bilingual', 'both'];
 
 /** Language names (English or native) and tags -> BCP-47 tag for machine translation. */
 const LANGUAGE_TAGS = {
@@ -203,6 +204,7 @@ const SYSTEM = [
   'Write the translation inside <translation></translation> tags. Anything outside the tags is discarded.',
   'Preserve Markdown, code blocks, inline code, file paths, URLs, identifiers, commands, and numbers exactly.',
   'If the source text is already entirely in the target language, copy it unchanged inside the tags.',
+  'Reply with exactly one <translation> element and nothing else, even when the source is already entirely in the target language.',
 ].join('\n');
 
 let z;
@@ -213,6 +215,7 @@ export const Config = z === undefined ? undefined : z.object({
   userLanguage: z.string().default('target').description('Language the final answer is translated into; "target" = same as targetLanguage, "off" = shown as written.').volatile(),
   engine: z.union(['model', 'bing', 'google']).default('model').description('Translation method: the session model, Bing, or Google.').volatile(),
   sourceOnly: z.string().default('').description('Comma-separated languages: only sentences in these languages are translated; empty = all.').volatile(),
+  display: z.union(['translation', 'bilingual', 'both']).default('translation').description('How translated answers are displayed: translation only, sentence-by-sentence bilingual, or translation plus the original.').volatile(),
 });
 
 /** Mark one `@Remote(method)` method without decorator syntax (same technique as dsh-rea). */
@@ -289,6 +292,7 @@ export async function apply(ctx, rawConfig) {
     engine: ENGINES.includes(String(read(config.engine))) ? String(read(config.engine)) : 'model',
     provider: String(read(config.provider) || ''),
     model: String(read(config.model) || ''),
+    display: DISPLAYS.includes(String(read(config.display))) ? String(read(config.display)) : 'translation',
     maxTokens: Number(read(config.maxOutputTokens) || 8192),
     timeoutMs: Number(read(config.timeoutMs) || 120000),
   });
@@ -370,8 +374,13 @@ export async function apply(ctx, rawConfig) {
       }
       if (finish && finish.kind !== 'stop') throw new Error(`translation finished with ${finish.kind}${finish.failure ? `: ${finish.failure.message}` : ''}`);
       const tagged = /<translation>([\s\S]*?)(?:<\/translation>|$)/i.exec(out);
-      if (!tagged) throw new Error('translation response had no <translation> tags');
-      out = tagged[1].trim();
+      if (tagged) out = tagged[1].trim();
+      else {
+        // The model skipped the tag wrapper — common when it deems the source already in the target
+        // language or when it answers in Markdown: accept the whole reply as the translation.
+        out = out.trim().replace(/^```[a-zA-Z]*[ \t]*\r?\n?/, '').replace(/\r?\n?```[ \t]*$/, '').trim();
+        out = out.replace(/^(?:translation|translate|перевод)\s*:\s*/i, '').trim();
+      }
       if (out === '') throw new Error('empty translation');
       return out;
     } finally {
@@ -691,6 +700,15 @@ export async function apply(ctx, rawConfig) {
         },
       }), 'translate-proxy: GET /translate-proxy/models');
       ctx.effect(() => webServer.register({
+        kind: 'exact', path: '/translate-proxy/status',
+        handler: async (req, res) => {
+          if (rejected(req, res)) return;
+          if (req.method !== 'GET') { res.statusCode = 405; res.setHeader('allow', 'GET'); res.end(); return; }
+          const c = cfg();
+          sendJson(res, 200, { enabled: c.enabled, targetLanguage: c.target, userLanguage: c.user, engine: c.engine, provider: c.provider, model: c.model, sourceOnly: c.only, display: c.display });
+        },
+      }), 'translate-proxy: GET /translate-proxy/status');
+      ctx.effect(() => webServer.register({
         kind: 'exact', path: '/translate-proxy/translate',
         handler: async (req, res) => {
           if (rejected(req, res)) return;
@@ -711,9 +729,10 @@ export async function apply(ctx, rawConfig) {
             ? `Translate into ${language}.${onlyRule}`
             : `Translate into ${language}.${onlyRule} The text contains ${blocks.length} <block id="N"> elements; translate the content of each and keep every <block id="N"> tag and its id exactly.`;
           const joined = blocks.length === 1 ? blocks[0] : blocks.map((b, i) => `<block id="${i + 1}">\n${b}\n</block>`).join('\n');
+          let out = null;
+          let used = `${route.provider}/${route.model}`;
           try {
             const translated = await modelTranslate(joined, instruction, route, undefined, controller.signal, true);
-            let out;
             if (blocks.length === 1) out = [translated];
             else {
               out = blocks.map((_, i) => { const m = new RegExp(`<block id="${i + 1}">\\s*([\\s\\S]*?)\\s*</block>`).exec(translated); return m ? m[1].trim() : null; });
@@ -722,10 +741,20 @@ export async function apply(ctx, rawConfig) {
                 for (const b of blocks) out.push(await modelTranslate(b, `Translate into ${language}.${onlyRule}`, route, undefined, controller.signal, true));
               }
             }
-            sendJson(res, 200, { blocks: out, model: `${route.provider}/${route.model}` });
-          } catch (error) {
-            if (!res.writableEnded) sendJson(res, 502, { error: String(error?.message ?? error).slice(0, 300) });
+          } catch {
+            // The model misbehaved: fall back to the free machine engines so the reply still shows translated.
+            for (const engine of ['bing', 'google']) {
+              try {
+                const tag = languageTag(language, engine);
+                out = [];
+                for (const b of blocks) out.push((await machineTranslate(engine, b, tag, controller.signal)).text);
+                used = engine;
+                break;
+              } catch { /* try the next engine */ }
+            }
           }
+          if (out) sendJson(res, 200, { blocks: out, model: used });
+          else if (!res.writableEnded) sendJson(res, 502, { error: 'translation failed on the model and on every fallback engine' });
         },
       }), 'translate-proxy: POST /translate-proxy/translate');
     } else logger.warn?.('webServer unavailable: model translation of replies is disabled');
@@ -735,8 +764,8 @@ export async function apply(ctx, rawConfig) {
   const registerCommand = (owner, commands) => {
     owner.effect(() => commands.register({
       name: 'translate',
-      description: 'Translation: /translate input <language|off> | output <language|same|off> | only <languages|all> | engine <model|bing|google> | on | off',
-      input: { hint: 'input <language|off> | output <language|same|off> | engine <model|bing|google> | on | off' },
+      description: 'Translation: /translate input <language|off> | output <language|same|off> | only <languages|all> | engine <model|bing|google> | display <translation|bilingual|both> | on | off',
+      input: { hint: 'input <language|off> | output <language|same|off> | engine <model|bing|google> | display <translation|bilingual|both> | on | off' },
       handler: async ({ rawInput }) => {
         const arg = String(rawInput ?? '').trim();
         const status = (patch = {}) => {
@@ -771,6 +800,11 @@ export async function apply(ctx, rawConfig) {
         else if (/^(output|out|user)\s+/i.test(arg)) {
           const v = arg.replace(/^(output|out|user)\s+/i, '').trim();
           patch = { enabled: true, userLanguage: /^(same|target)$/i.test(v) ? 'target' : v };
+        }
+        else if (/^display\s+/i.test(arg)) {
+          const v = arg.replace(/^display\s+/i, '').trim().toLowerCase();
+          if (!DISPLAYS.includes(v)) return { kind: 'error', text: 'Usage: /translate display translation | bilingual | both' };
+          patch = { display: v };
         }
         else patch = { enabled: true, targetLanguage: arg };
         const editor = ctx.get('configEditor');

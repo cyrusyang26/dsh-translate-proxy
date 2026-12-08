@@ -702,7 +702,7 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         only: (v) => { const next = v === '' ? [] : only.includes(v) ? only.filter((x) => x !== v) : [...only, v]; apply(`/translate only ${next.length ? next.join(',') : 'all'}`, { enabled: true, sourceOnly: next }); },
         engine: (v) => { if (v !== c.engine) apply(`/translate engine ${v}`, v === 'model' ? { engine: 'model', provider: '', model: '' } : { engine: v }); },
         model: (v) => { if (v === '') apply('/translate engine model', { engine: 'model', provider: '', model: '' }); else { const i = v.indexOf('/'); apply(`/translate engine ${v}`, { engine: 'model', provider: v.slice(0, i), model: v.slice(i + 1) }); } },
-        show: (mode) => setChoice({ display: mode, showOriginal: mode === 'both' }),
+        show: (mode) => apply(`/translate display ${mode}`, { display: mode, showOriginal: mode === 'both' }),
       };
       // close on Escape / outside click
       React.useEffect(() => {
@@ -820,6 +820,27 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         }, 'translate-proxy: styles');
         ctx.effect(() => ctx.locale.register(NS, MESSAGES), 'translate-proxy: dictionaries');
         try { const bound = ctx.locale.bind(NS); if (typeof bound === 'function') label = (key) => { try { return bound(key); } catch { return MESSAGES.en[key] || key; } }; } catch { /* keep English */ }
+        // Seed the panel from the persisted host config: the browser cache is per origin and the
+        // Web GUI port changes on every restart, so without this the panel resets to defaults.
+        ctx.effect(() => {
+          let alive = true;
+          fetch('translate-proxy/status', { headers: { accept: 'application/json' } })
+            .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+            .then((v) => {
+              if (!alive || !v || typeof v !== 'object') return;
+              const next = {};
+              if (typeof v.enabled === 'boolean') next.enabled = v.enabled;
+              if (typeof v.targetLanguage === 'string') next.input = v.targetLanguage || 'English';
+              if (typeof v.userLanguage === 'string') next.output = v.userLanguage === 'auto' ? 'target' : (v.userLanguage || 'target');
+              if (ENGINES.includes(v.engine)) next.engine = v.engine;
+              if (typeof v.provider === 'string') next.provider = v.provider;
+              if (typeof v.model === 'string') next.model = v.model;
+              if (Array.isArray(v.sourceOnly)) next.sourceOnly = v.sourceOnly;
+              if (typeof v.display === 'string') next.display = v.display;
+              setChoice(next);
+            });
+          return () => { alive = false; };
+        }, 'translate-proxy: seed panel from host config');
         const run = (sessionId) => async (line) => {
           const result = await ctx.remote.commands.execute(sessionId, line, []);
           if (!result.ok) return `${result.error.message} (${result.error.code})`;

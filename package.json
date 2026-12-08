@@ -1,11 +1,11 @@
 {
   "name": "dsh-translate-proxy",
-  "version": "2.9.1",
+  "version": "2.9.2",
   "private": true,
   "description": "Translates only your request and the agent's final answer; the agent's intermediate work stays untranslated.",
   "type": "module",
   "exports": {
-    ".": "./lib/host-2.9.1.js",
+    ".": "./lib/host-2.9.2.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./client": "./client.js"
