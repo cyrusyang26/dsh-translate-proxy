@@ -842,11 +842,6 @@ a[href^="https://tp.invalid/tr"] svg,a[href^="https://tp.invalid/tr"] img{displa
         }, 'translate-proxy: styles');
         ctx.effect(() => ctx.locale.register(NS, MESSAGES), 'translate-proxy: dictionaries');
         try { const bound = ctx.locale.bind(NS); if (typeof bound === 'function') label = (key) => { try { return bound(key); } catch { return MESSAGES.en[key] || key; } }; } catch { /* keep English */ }
-        // Seed the panel from the persisted host config over HTTP; the chip re-seeds through the
-        // commands channel on mount, which is the transport proven to work on every page.
-        fetch('translate-proxy/status', { headers: { accept: 'application/json' } })
-          .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-          .then(applyHostSettings);
         const run = (sessionId) => async (line) => {
           const result = await ctx.remote.commands.execute(sessionId, line, []);
           if (!result.ok) return `${result.error.message} (${result.error.code})`;
